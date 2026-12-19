@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KeyFlow — Paste &amp; Practice Typing</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --char-untyped: #94a3b8;
+      --char-correct: #0f172a;
+      --char-error: #dc2626;
+      --char-error-bg: rgba(220, 38, 38, 0.14);
+      --accent: #d97706;
+      --accent-soft: rgba(217, 119, 6, 0.12);
+      --caret: #d97706;
+    }
+
+    html.dark {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-muted: #0b1220;
+      --border: #334155;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --char-untyped: #475569;
+      --char-correct: #e2e8f0;
+      --char-error: #f87171;
+      --char-error-bg: rgba(248, 113, 113, 0.18);
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.14);
+      --caret: #f59e0b;
+    }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .surface-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .typing-container {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      line-height: 1.85;
+      letter-spacing: 0.01em;
+      user-select: none;
+      -webkit-user-select: none;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .char {
+      position: relative;
+      border-radius: 3px;
+      color: var(--char-untyped);
+      transition: color 0.05s ease, background-color 0.05s ease;
+    }
+
+    .char.correct {
+      color: var(--char-correct);
+    }
+
+    .char.incorrect {
+      color: var(--char-error);
+      background-color: var(--char-error-bg);
+      text-decoration: underline;
+      text-decoration-color: var(--char-error);
+      text-underline-offset: 4px;
+    }
+
+    .char.newline-sym {
+      font-size: 0.78em;
+      padding: 0 2px;
+      opacity: 0.55;
+    }
+
+    .char.newline-sym.incorrect {
+      opacity: 1;
+    }
+
+    .char.current {
+      color: var(--text);
+    }
+
+    .caret-bar {
+      position: absolute;
+      width: 2.5px;
+      border-radius: 2px;
+      background-color: var(--caret);
+      transition: left 0.06s cubic-bezier(0.25, 0.8, 0.25, 1), top 0.06s cubic-bezier(0.25, 0.8, 0.25, 1), height 0.06s ease;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .caret-bar.blink {
+      animation: caretBlink 1s step-end infinite;
+    }
+
+    @keyframes caretBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    .focus-overlay {
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+
+    .typing-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .typing-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .typing-scroll::-webkit-scrollbar-thumb {
+      background-color: var(--border);
+      border-radius: 9999px;
+    }
+
+    .toast-enter {
+      animation: toastSlide 0.22s ease-out forwards;
+    }
+    @keyframes toastSlide {
+      from { opacity: 0; transform: translate(-50%, 12px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+
+    /* Hidden accessible input kept tiny inside the typing card (0 layout/scroll impact) */
+    #hidden-input {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      resize: none;
+      overflow: hidden;
+      caret-color: transparent;
+      color: transparent;
+      background: transparent;
+    }
+
+    .accent-text { color: var(--accent); }
+    .accent-bg { background-color: var(--accent); }
+    .accent-soft { background-color: var(--accent-soft); }
+    .muted-text { color: var(--text-muted); }
+    .border-theme { border-color: var(--border); }
+  </style>
+</head>
+<body class="h-screen overflow-hidden flex flex-col">
+  <!-- Header -->
+  <header class="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-2.5 flex items-center justify-between gap-3 shrink-0">
+    <div class="flex items-center gap-2.5 shrink-0">
+      <div class="w-8 h-8 rounded-lg accent-bg flex items-center justify-center text-slate-950 font-bold shadow-sm">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="4" width="20" height="16" rx="2" />
+          <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" />
+        </svg>
+      </div>
+      <span class="font-bold text-lg tracking-tight">KeyFlow</span>
+    </div>
+
+    <!-- Primary Nav Tabs -->
+    <nav class="flex items-center gap-1 p-1 rounded-xl surface-card" role="tablist">
+      <button id="tab-practice" data-view="practice" class="nav-btn px-3 py-1.5 rounded-lg text-sm font-medium transition-colors" role="tab">
+        Practice
+      </button>
+      <button id="tab-paste" data-view="paste" class="nav-btn px-3 py-1.5 rounded-lg text-sm font-medium transition-colors" role="tab">
+        Paste Text
+      </button>
+      <button id="tab-history" data-view="history" class="nav-btn px-3 py-1.5 rounded-lg text-sm font-medium transition-colors" role="tab">
+        History
+      </button>
+    </nav>
+
+    <!-- Theme & Sound Quick Toggles -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-sound" title="Toggle key sound" class="p-2 rounded-lg surface-card hover:opacity-80 transition-opacity muted-text" aria-label="Toggle key sound">
+        <svg id="icon-sound-off" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <line x1="23" y1="9" x2="17" y2="15" />
+          <line x1="17" y1="9" x2="23" y2="15" />
+        </svg>
+        <svg id="icon-sound-on" class="w-4 h-4 hidden accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+      </button>
+      <button id="btn-theme" title="Toggle light/dark theme" class="p-2 rounded-lg surface-card hover:opacity-80 transition-opacity muted-text" aria-label="Toggle light/dark theme">
+        <svg id="icon-sun" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="5" />
+          <line x1="12" y1="1" x2="12" y2="3" />
+          <line x1="12" y1="21" x2="12" y2="23" />
+          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+          <line x1="1" y1="12" x2="3" y2="12" />
+          <line x1="21" y1="12" x2="23" y2="12" />
+          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+        </svg>
+        <svg id="icon-moon" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main id="app-main" class="flex-1 min-h-0 overflow-hidden w-full max-w-5xl mx-auto px-4 sm:px-6 py-3 flex flex-col">
+
+    <!-- ==================== PRACTICE VIEW ==================== -->
+    <section id="view-practice" class="flex-1 min-h-0 flex flex-col justify-start gap-4">
+      <!-- Live Stats Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="surface-card rounded-xl px-4 py-3 flex flex-col">
+          <span class="text-xs uppercase tracking-wider muted-text font-medium">WPM</span>
+          <span id="stat-wpm" class="text-2xl font-bold font-mono accent-text mt-0.5">0</span>
+        </div>
+        <div class="surface-card rounded-xl px-4 py-3 flex flex-col">
+          <span class="text-xs uppercase tracking-wider muted-text font-medium">Accuracy</span>
+          <span id="stat-acc" class="text-2xl font-bold font-mono mt-0.5">100%</span>
+        </div>
+        <div class="surface-card rounded-xl px-4 py-3 flex flex-col">
+          <span class="text-xs uppercase tracking-wider muted-text font-medium">Time</span>
+          <span id="stat-time" class="text-2xl font-bold font-mono mt-0.5">0:00</span>
+        </div>
+        <div class="surface-card rounded-xl px-4 py-3 flex flex-col">
+          <span class="text-xs uppercase tracking-wider muted-text font-medium">Progress</span>
+          <span id="stat-progress" class="text-2xl font-bold font-mono mt-0.5">0%</span>
+        </div>
+      </div>
+
+      <!-- Thin Progress Bar -->
+      <div class="w-full h-1.5 rounded-full overflow-hidden surface-card border-0" style="background-color: var(--surface-muted);">
+        <div id="progress-bar" class="h-full accent-bg transition-all duration-100 ease-out" style="width: 0%;"></div>
+      </div>
+
+      <!-- Typing Arena Card -->
+      <div id="typing-card" class="relative flex-1 min-h-0 flex flex-col surface-card rounded-2xl p-5 sm:p-6 shadow-sm cursor-text overflow-hidden">
+        <!-- Hidden input kept inside card so focusing never jumps an iframe -->
+        <textarea
+          id="hidden-input"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-label="Typing input"
+        ></textarea>
+        <!-- Toolbar inside typing card header -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-theme">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="current-label" class="text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-md accent-soft accent-text truncate">
+              Sample Text
+            </span>
+            <span id="char-count-label" class="text-xs muted-text font-mono">0 / 0 chars</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Font size selector -->
+            <div class="flex items-center rounded-lg border border-theme p-0.5 text-xs font-medium">
+              <button data-size="sm" class="size-btn px-2 py-1 rounded-md transition-colors" title="Small text">S</button>
+              <button data-size="md" class="size-btn px-2 py-1 rounded-md transition-colors" title="Medium text">M</button>
+              <button data-size="lg" class="size-btn px-2 py-1 rounded-md transition-colors" title="Large text">L</button>
+            </div>
+            <!-- Strict toggle -->
+            <button id="btn-strict" class="px-2.5 py-1 rounded-lg border border-theme text-xs font-medium muted-text hover:opacity-85 transition-all flex items-center gap-1.5" title="Stop cursor on error until corrected">
+              <span id="strict-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+              Strict
+            </button>
+            <!-- Quick Restart -->
+            <button id="btn-restart" class="px-2.5 py-1 rounded-lg border border-theme text-xs font-medium muted-text hover:opacity-85 transition-all flex items-center gap-1.5" title="Restart (Esc)">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              Restart
+            </button>
+            <!-- Open Paste View -->
+            <button id="btn-open-paste" class="px-2.5 py-1 rounded-lg accent-bg text-slate-950 text-xs font-semibold hover:opacity-90 transition-opacity flex items-center gap-1">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              Paste New
+            </button>
+          </div>
+        </div>
+
+        <!-- Text Display Area -->
+        <div id="typing-scroll" class="typing-scroll relative flex-1 min-h-0 overflow-y-auto overscroll-contain pr-2">
+          <div id="typing-display" class="typing-container text-xl sm:text-2xl pb-2"></div>
+          <div id="caret" class="caret-bar blink"></div>
+        </div>
+
+        <!-- Focus Lost Overlay -->
+        <div id="focus-overlay" class="focus-overlay hidden absolute inset-0 bg-slate-950/35 flex flex-col items-center justify-center rounded-2xl cursor-pointer z-20">
+          <div class="surface-card px-5 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-sm font-medium">
+            <svg class="w-4 h-4 accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+            </svg>
+            Click here or press any key to resume typing
+          </div>
+        </div>
+
+        <!-- Bottom Shortcut Hints -->
+        <div class="mt-4 pt-3 border-t border-theme flex flex-wrap items-center justify-between gap-2 text-xs muted-text">
+          <span>Click text and start typing — timer begins on your first keystroke.</span>
+          <div class="flex items-center gap-3">
+            <span><kbd class="px-1.5 py-0.5 rounded border border-theme font-mono text-[11px]">Esc</kbd> Restart</span>
+            <span><kbd class="px-1.5 py-0.5 rounded border border-theme font-mono text-[11px]">Ctrl</kbd>+<kbd class="px-1.5 py-0.5 rounded border border-theme font-mono text-[11px]">Backspace</kbd> Del word</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== RESULTS VIEW ==================== -->
+    <section id="view-results" class="hidden flex-1 min-h-0 overflow-y-auto overscroll-contain flex-col justify-start gap-4 py-1">
+      <div class="surface-card rounded-2xl p-6 sm:p-8 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider accent-text">Session Complete</span>
+            <h2 class="text-2xl sm:text-3xl font-bold mt-0.5">Great run!</h2>
+          </div>
+          <span id="res-label" class="text-xs px-3 py-1 rounded-full surface-card muted-text font-medium">Sample Text</span>
+        </div>
+
+        <!-- KPI Row -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+          <div class="rounded-xl p-4" style="background-color: var(--surface-muted);">
+            <div class="text-xs muted-text uppercase tracking-wider font-medium">Net WPM</div>
+            <div id="res-wpm" class="text-3xl font-bold font-mono accent-text mt-1">0</div>
+          </div>
+          <div class="rounded-xl p-4" style="background-color: var(--surface-muted);">
+            <div class="text-xs muted-text uppercase tracking-wider font-medium">Raw WPM</div>
+            <div id="res-raw" class="text-3xl font-bold font-mono mt-1">0</div>
+          </div>
+          <div class="rounded-xl p-4" style="background-color: var(--surface-muted);">
+            <div class="text-xs muted-text uppercase tracking-wider font-medium">Accuracy</div>
+            <div id="res-acc" class="text-3xl font-bold font-mono mt-1">100%</div>
+          </div>
+          <div class="rounded-xl p-4" style="background-color: var(--surface-muted);">
+            <div class="text-xs muted-text uppercase tracking-wider font-medium">Time</div>
+            <div id="res-time" class="text-3xl font-bold font-mono mt-1">0:00</div>
+          </div>
+        </div>
+
+        <!-- WPM Sparkline Chart -->
+        <div class="mb-6">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs uppercase tracking-wider muted-text font-medium">Speed Over Time (WPM)</span>
+            <span id="res-chars-summary" class="text-xs muted-text font-mono">0 chars • 0 errors</span>
+          </div>
+          <div class="w-full h-36 rounded-xl p-3" style="background-color: var(--surface-muted);">
+            <svg id="wpm-chart" class="w-full h-full" viewBox="0 0 600 120" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+
+        <!-- Most Missed Characters -->
+        <div id="missed-section" class="mb-6 hidden">
+          <div class="text-xs uppercase tracking-wider muted-text font-medium mb-2">Most Missed Keys</div>
+          <div id="missed-keys" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="btn-retry" class="px-5 py-2.5 rounded-xl accent-bg text-slate-950 font-semibold text-sm hover:opacity-90 transition-opacity flex items-center gap-2">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+            Retry Text
+          </button>
+          <button id="btn-practice-missed" class="hidden px-5 py-2.5 rounded-xl border border-theme font-semibold text-sm hover:opacity-85 transition-opacity flex items-center gap-2">
+            Practice Missed Words
+          </button>
+          <button id="btn-results-paste" class="px-5 py-2.5 rounded-xl border border-theme font-semibold text-sm hover:opacity-85 transition-opacity flex items-center gap-2">
+            Paste New Text
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PASTE VIEW ==================== -->
+    <section id="view-paste" class="hidden flex-1 min-h-0 overflow-y-auto overscroll-contain flex-col gap-5 py-1">
+      <div class="surface-card rounded-2xl p-5 sm:p-7 shadow-sm flex flex-col gap-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-bold">Paste Your Text</h2>
+            <p class="text-sm muted-text mt-0.5">Drop in an article, notes, email, or code snippet to practice typing it.</p>
+          </div>
+          <button id="btn-clipboard" class="px-3.5 py-2 rounded-xl border border-theme text-xs font-semibold hover:opacity-85 transition-opacity flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+              <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+            </svg>
+            Paste from Clipboard
+          </button>
+        </div>
+
+        <!-- Optional Title -->
+        <div>
+          <label for="paste-title" class="block text-xs font-medium muted-text mb-1.5">Title (optional)</label>
+          <input
+            id="paste-title"
+            type="text"
+            placeholder="e.g., Biology Chapter 3 Notes"
+            class="w-full rounded-xl px-3.5 py-2 text-sm border border-theme focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+            style="background-color: var(--surface-muted); color: var(--text);"
+          />
+        </div>
+
+        <!-- Textarea -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="paste-area" class="text-xs font-medium muted-text">Practice text</label>
+            <span id="paste-meta" class="text-xs muted-text font-mono">0 words • 0 chars</span>
+          </div>
+          <textarea
+            id="paste-area"
+            rows="9"
+            placeholder="Paste anything here and click Start Practicing..."
+            class="w-full rounded-xl p-4 text-sm font-mono leading-relaxed border border-theme focus:outline-none focus:ring-2 focus:ring-amber-500/50 resize-y"
+            style="background-color: var(--surface-muted); color: var(--text);"
+          ></textarea>
+        </div>
+
+        <!-- Cleanup Options -->
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-2.5 text-sm">
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input id="opt-normalize" type="checkbox" checked class="w-4 h-4 rounded accent-amber-500" />
+            <span class="muted-text">Normalize smart quotes &amp; dashes</span>
+          </label>
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input id="opt-collapse" type="checkbox" checked class="w-4 h-4 rounded accent-amber-500" />
+            <span class="muted-text">Trim extra spaces &amp; blank lines</span>
+          </label>
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input id="opt-code" type="checkbox" class="w-4 h-4 rounded accent-amber-500" />
+            <span class="muted-text">Preserve indentation (code mode)</span>
+          </label>
+        </div>
+
+        <!-- Actions -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-theme">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs muted-text">Try a sample:</span>
+            <button data-sample="paragraph" class="sample-btn px-2.5 py-1 rounded-lg border border-theme text-xs font-medium hover:opacity-80">Paragraph</button>
+            <button data-sample="tech" class="sample-btn px-2.5 py-1 rounded-lg border border-theme text-xs font-medium hover:opacity-80">Tech</button>
+            <button data-sample="code" class="sample-btn px-2.5 py-1 rounded-lg border border-theme text-xs font-medium hover:opacity-80">JS Code</button>
+            <button data-sample="quotes" class="sample-btn px-2.5 py-1 rounded-lg border border-theme text-xs font-medium hover:opacity-80">Quotes</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btn-clear-paste" class="px-4 py-2 rounded-xl border border-theme text-sm font-medium muted-text hover:opacity-80">
+              Clear
+            </button>
+            <button id="btn-start-paste" class="px-5 py-2 rounded-xl accent-bg text-slate-950 font-semibold text-sm hover:opacity-90 transition-opacity">
+              Start Practicing
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== HISTORY VIEW ==================== -->
+    <section id="view-history" class="hidden flex-1 min-h-0 overflow-y-auto overscroll-contain flex-col gap-4 py-1">
+      <div class="surface-card rounded-2xl p-5 sm:p-7 shadow-sm">
+        <div class="flex items-center justify-between gap-3 mb-5">
+          <div>
+            <h2 class="text-xl font-bold">Practice History</h2>
+            <p class="text-sm muted-text mt-0.5">Saved locally in your browser.</p>
+          </div>
+          <button id="btn-clear-history" class="px-3.5 py-1.5 rounded-xl border border-theme text-xs font-medium muted-text hover:text-red-400 transition-colors">
+            Clear History
+          </button>
+        </div>
+
+        <div id="history-summary" class="grid grid-cols-3 gap-3 mb-5">
+          <div class="rounded-xl p-3" style="background-color: var(--surface-muted);">
+            <div class="text-xs muted-text">Sessions</div>
+            <div id="hist-count" class="text-xl font-bold font-mono mt-0.5">0</div>
+          </div>
+          <div class="rounded-xl p-3" style="background-color: var(--surface-muted);">
+            <div class="text-xs muted-text">Avg WPM</div>
+            <div id="hist-avg-wpm" class="text-xl font-bold font-mono accent-text mt-0.5">0</div>
+          </div>
+          <div class="rounded-xl p-3" style="background-color: var(--surface-muted);">
+            <div class="text-xs muted-text">Best WPM</div>
+            <div id="hist-best-wpm" class="text-xl font-bold font-mono mt-0.5">0</div>
+          </div>
+        </div>
+
+        <div id="history-list" class="flex flex-col gap-2.5"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Container -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 surface-card px-4 py-2.5 rounded-xl shadow-xl text-sm font-medium toast-enter"></div>
+
+  <script>
+    (() => {
+      // ---------- Samples ----------
+      const SAMPLES = {
+        paragraph: {
+          title: 'Daily Focus',
+          text: 'Good typing speed is less about rushing and more about steady rhythm. When you keep your eyes ahead of your cursor, your fingers learn the shape of common words instead of hunting for one letter at a time. Slow down for accuracy first, and speed will follow naturally.'
+        },
+        tech: {
+          title: 'How the Web Works',
+          text: 'When you type a URL into a browser, it resolves the domain name through DNS, opens a secure TLS connection, and sends an HTTP request to the server. The server replies with HTML, CSS, and JavaScript that the browser parses and paints onto your screen in milliseconds.'
+        },
+        code: {
+          title: 'JavaScript Debounce',
+          text: `function debounce(fn, delay = 250) {\n  let timer;\n  return (...args) => {\n    clearTimeout(timer);\n    timer = setTimeout(() => fn(...args), delay);\n  };\n}`,
+          isCode: true
+        },
+        quotes: {
+          title: 'Short Reflections',
+          text: 'Simplicity is about subtracting the obvious and adding the meaningful. Focus on the step directly in front of you, trust the process, and measure progress against who you were yesterday.'
+        }
+      };
+
+      // ---------- State ----------
+      const STORAGE_KEYS = {
+        history: 'keyflow_history_v1',
+        prefs: 'keyflow_prefs_v1',
+      };
+
+      const state = {
+        view: 'practice',
+        title: SAMPLES.paragraph.title,
+        targetText: SAMPLES.paragraph.text,
+        typed: '',
+        startedAt: null,
+        finishedAt: null,
+        timerId: null,
+        totalKeystrokes: 0,
+        errorCount: 0,
+        missedChars: {},
+        missedWordIndices: new Set(),
+        wpmTimeline: [], // { sec, wpm }
+        lastTimelineSec: 0,
+        strict: false,
+        sound: false,
+        fontSize: 'md', // sm, md, lg
+        theme: 'dark',
+        history: [],
+        audioCtx: null,
+        clearConfirmPending: false,
+      };
+
+      // ---------- DOM ----------
+      const $ = (id) => document.getElementById(id);
+      const hiddenInput = $('hidden-input');
+      const typingDisplay = $('typing-display');
+      const typingScroll = $('typing-scroll');
+      const typingCard = $('typing-card');
+      const caret = $('caret');
+      const focusOverlay = $('focus-overlay');
+      const progressBar = $('progress-bar');
+
+      const statWpm = $('stat-wpm');
+      const statAcc = $('stat-acc');
+      const statTime = $('stat-time');
+      const statProgress = $('stat-progress');
+      const currentLabel = $('current-label');
+      const charCountLabel = $('char-count-label');
+
+      const pasteTitle = $('paste-title');
+      const pasteArea = $('paste-area');
+      const pasteMeta = $('paste-meta');
+      const optNormalize = $('opt-normalize');
+      const optCollapse = $('opt-collapse');
+      const optCode = $('opt-code');
+
+      let charSpans = [];
+      let toastTimer = null;
+
+      // ---------- Storage Helpers ----------
+      function safeGetStorage(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch {
+          return fallback;
+        }
+      }
+
+      function safeSetStorage(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch {
+          // ignore storage quota / privacy errors
+        }
+      }
+
+      function loadPrefs() {
+        const prefs = safeGetStorage(STORAGE_KEYS.prefs, {});
+        if (prefs.theme === 'light' || prefs.theme === 'dark') state.theme = prefs.theme;
+        if (typeof prefs.sound === 'boolean') state.sound = prefs.sound;
+        if (typeof prefs.strict === 'boolean') state.strict = prefs.strict;
+        if (['sm', 'md', 'lg'].includes(prefs.fontSize)) state.fontSize = prefs.fontSize;
+        state.history = safeGetStorage(STORAGE_KEYS.history, []);
+        if (!Array.isArray(state.history)) state.history = [];
+      }
+
+      function savePrefs() {
+        safeSetStorage(STORAGE_KEYS.prefs, {
+          theme: state.theme,
+          sound: state.sound,
+          strict: state.strict,
+          fontSize: state.fontSize,
+        });
+      }
+
+      // ---------- Toast ----------
+      function showToast(msg) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+      }
+
+      // ---------- Web Audio Feedback ----------
+      function playTick(isError = false) {
+        if (!state.sound) return;
+        try {
+          if (!state.audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (Ctx) state.audioCtx = new Ctx();
+          }
+          const ctx = state.audioCtx;
+          if (!ctx) return;
+          if (ctx.state === 'suspended') ctx.resume();
+
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = isError ? 'sawtooth' : 'triangle';
+          osc.frequency.setValueAtTime(isError ? 170 : 520 + Math.random() * 60, ctx.currentTime);
+          gain.gain.setValueAtTime(isError ? 0.05 : 0.035, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + (isError ? 0.09 : 0.04));
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + (isError ? 0.095 : 0.045));
+        } catch {
+          // ignore audio failures
+        }
+      }
+
+      // ---------- Theme & UI Preferences ----------
+      function applyTheme() {
+        const isDark = state.theme === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+        $('icon-sun').classList.toggle('hidden', !isDark);
+        $('icon-moon').classList.toggle('hidden', isDark);
+      }
+
+      function applySoundUI() {
+        $('icon-sound-on').classList.toggle('hidden', !state.sound);
+        $('icon-sound-off').classList.toggle('hidden', state.sound);
+      }
+
+      function applyStrictUI() {
+        const dot = $('strict-dot');
+        const btn = $('btn-strict');
+        if (state.strict) {
+          dot.className = 'w-2 h-2 rounded-full accent-bg';
+          btn.classList.add('accent-text');
+          btn.classList.remove('muted-text');
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+          btn.classList.remove('accent-text');
+          btn.classList.add('muted-text');
+        }
+      }
+
+      function applyFontSizeUI() {
+        typingDisplay.classList.remove('text-base', 'sm:text-lg', 'text-xl', 'sm:text-2xl', 'text-2xl', 'sm:text-3xl');
+        if (state.fontSize === 'sm') typingDisplay.classList.add('text-base', 'sm:text-lg');
+        if (state.fontSize === 'md') typingDisplay.classList.add('text-xl', 'sm:text-2xl');
+        if (state.fontSize === 'lg') typingDisplay.classList.add('text-2xl', 'sm:text-3xl');
+
+        document.querySelectorAll('.size-btn').forEach((btn) => {
+          const active = btn.dataset.size === state.fontSize;
+          btn.classList.toggle('accent-soft', active);
+          btn.classList.toggle('accent-text', active);
+          btn.classList.toggle('muted-text', !active);
+        });
+        updateCaretPosition();
+      }
+
+      // ---------- Navigation ----------
+      function switchView(view, opts = {}) {
+        const autoFocus = opts.autoFocus !== undefined ? opts.autoFocus : true;
+        state.view = view;
+        ['practice', 'results', 'paste', 'history'].forEach((v) => {
+          const sec = $(`view-${v}`);
+          if (v === view) {
+            sec.classList.remove('hidden');
+            sec.classList.add('flex');
+          } else {
+            sec.classList.add('hidden');
+            sec.classList.remove('flex');
+          }
+        });
+
+        document.querySelectorAll('.nav-btn').forEach((btn) => {
+          const active = btn.dataset.view === view || (view === 'results' && btn.dataset.view === 'practice');
+          btn.classList.toggle('accent-soft', active);
+          btn.classList.toggle('accent-text', active);
+          btn.classList.toggle('muted-text', !active);
+        });
+
+        if (view === 'practice') {
+          setTimeout(() => {
+            if (autoFocus) focusTypingInput();
+            updateCaretPosition();
+          }, 30);
+        } else if (view === 'paste') {
+          hiddenInput.blur();
+          if (autoFocus) pasteArea.focus({ preventScroll: true });
+          updatePasteMeta();
+        } else if (view === 'history') {
+          hiddenInput.blur();
+          renderHistory();
+        } else if (view === 'results') {
+          hiddenInput.blur();
+        }
+      }
+
+      // ---------- Text Normalization ----------
+      function cleanPastedText(raw, { normalize, collapse, preserveIndent }) {
+        let text = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+        if (normalize) {
+          text = text
+            .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+            .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+            .replace(/[\u2013\u2014]/g, '-')
+            .replace(/\u2026/g, '...')
+            .replace(/\u00A0/g, ' ');
+        }
+
+        if (preserveIndent) {
+          text = text.replace(/\t/g, '  ');
+          text = text
+            .split('\n')
+            .map((line) => line.replace(/[ \t]+$/g, ''))
+            .join('\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+        } else if (collapse) {
+          text = text
+            .split('\n')
+            .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+            .filter((line) => line.length > 0)
+            .join('\n');
+        } else {
+          text = text.trim();
+        }
+
+        return text;
+      }
+
+      function updatePasteMeta() {
+        const val = pasteArea.value.trim();
+        const chars = val.length;
+        const words = val ? val.split(/\s+/).length : 0;
+        pasteMeta.textContent = `${words} word${words === 1 ? '' : 's'} • ${chars} char${chars === 1 ? '' : 's'}`;
+      }
+
+      // ---------- Render Typing Text ----------
+      function loadPracticeText(title, text, opts = {}) {
+        state.title = title || 'Custom Text';
+        state.targetText = text;
+        resetSession();
+        currentLabel.textContent = state.title;
+        renderTextSpans();
+        updateStats();
+        switchView('practice', opts);
+      }
+
+      function resetSession() {
+        clearInterval(state.timerId);
+        state.timerId = null;
+        state.typed = '';
+        state.startedAt = null;
+        state.finishedAt = null;
+        state.totalKeystrokes = 0;
+        state.errorCount = 0;
+        state.missedChars = {};
+        state.missedWordIndices = new Set();
+        state.wpmTimeline = [];
+        state.lastTimelineSec = 0;
+        hiddenInput.value = '';
+        typingScroll.scrollTop = 0;
+
+        charSpans.forEach((span) => {
+          span.classList.remove('correct', 'incorrect', 'current');
+        });
+        if (charSpans.length > 0) charSpans[0].classList.add('current');
+        caret.classList.add('blink');
+        updateStats();
+        updateCaretPosition();
+      }
+
+      function renderTextSpans() {
+        typingDisplay.innerHTML = '';
+        charSpans = [];
+        const frag = document.createDocumentFragment();
+        const text = state.targetText;
+
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          const span = document.createElement('span');
+          span.className = 'char';
+
+          if (ch === '\n') {
+            span.textContent = '↵';
+            span.classList.add('newline-sym');
+            frag.appendChild(span);
+            frag.appendChild(document.createElement('br'));
+          } else {
+            span.textContent = ch;
+            frag.appendChild(span);
+          }
+          charSpans.push(span);
+        }
+
+        typingDisplay.appendChild(frag);
+        if (charSpans.length > 0) charSpans[0].classList.add('current');
+        updateCaretPosition();
+      }
+
+      function updateCaretPosition() {
+        if (state.view !== 'practice' || charSpans.length === 0) return;
+        const idx = Math.min(state.typed.length, charSpans.length - 1);
+        const targetSpan = charSpans[idx];
+        if (!targetSpan) return;
+
+        const containerRect = typingDisplay.getBoundingClientRect();
+        const spanRect = targetSpan.getBoundingClientRect();
+
+        const isAtEnd = state.typed.length >= charSpans.length;
+        const left = (isAtEnd ? spanRect.right : spanRect.left) - containerRect.left - 1;
+        const top = spanRect.top - containerRect.top + 3;
+        const height = Math.max(18, spanRect.height - 6);
+
+        caret.style.left = `${left}px`;
+        caret.style.top = `${top}px`;
+        caret.style.height = `${height}px`;
+
+        // Only scroll the text box if the active line moves outside its visible height
+        const scrollTop = typingScroll.scrollTop;
+        const viewHeight = typingScroll.clientHeight;
+        const maxScroll = Math.max(0, typingScroll.scrollHeight - viewHeight);
+        if (maxScroll > 0) {
+          if (top + height > scrollTop + viewHeight - 16) {
+            typingScroll.scrollTop = Math.min(maxScroll, Math.max(0, top - viewHeight * 0.35));
+          } else if (top < scrollTop + 8) {
+            typingScroll.scrollTop = Math.max(0, top - 12);
+          }
+        } else if (scrollTop !== 0) {
+          typingScroll.scrollTop = 0;
+        }
+      }
+
+      // ---------- Stats Calculation ----------
+      function getElapsedMs() {
+        if (!state.startedAt) return 0;
+        const end = state.finishedAt || Date.now();
+        return Math.max(0, end - state.startedAt);
+      }
+
+      function countCorrectChars() {
+        let correct = 0;
+        for (let i = 0; i < state.typed.length; i++) {
+          if (state.typed[i] === state.targetText[i]) correct++;
+        }
+        return correct;
+      }
+
+      function calcStats() {
+        const elapsedMs = getElapsedMs();
+        const mins = elapsedMs / 60000;
+        const correct = countCorrectChars();
+        const netWpm = mins > 0.005 ? Math.round((correct / 5) / mins) : 0;
+        const rawWpm = mins > 0.005 ? Math.round((state.totalKeystrokes / 5) / mins) : 0;
+        const accuracy = state.totalKeystrokes > 0
+          ? Math.round(((state.totalKeystrokes - state.errorCount) / state.totalKeystrokes) * 100)
+          : 100;
+        const progress = state.targetText.length > 0
+          ? Math.min(100, Math.round((state.typed.length / state.targetText.length) * 100))
+          : 0;
+
+        return {
+          elapsedMs,
+          netWpm: Math.max(0, netWpm),
+          rawWpm: Math.max(0, rawWpm),
+          accuracy: Math.max(0, Math.min(100, accuracy)),
+          progress,
+          correct,
+        };
+      }
+
+      function formatTime(ms) {
+        const totalSec = Math.floor(ms / 1000);
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        return `${m}:${String(s).padStart(2, '0')}`;
+      }
+
+      function updateStats() {
+        const s = calcStats();
+        statWpm.textContent = s.netWpm;
+        statAcc.textContent = `${s.accuracy}%`;
+        statTime.textContent = formatTime(s.elapsedMs);
+        statProgress.textContent = `${s.progress}%`;
+        progressBar.style.width = `${s.progress}%`;
+        charCountLabel.textContent = `${state.typed.length} / ${state.targetText.length} chars`;
+      }
+
+      function startTimerIfNeeded() {
+        if (state.startedAt) return;
+        state.startedAt = Date.now();
+        caret.classList.remove('blink');
+        state.timerId = setInterval(() => {
+          updateStats();
+          const sec = Math.floor(getElapsedMs() / 1000);
+          if (sec > state.lastTimelineSec && sec > 0) {
+            state.lastTimelineSec = sec;
+            const s = calcStats();
+            state.wpmTimeline.push({ sec, wpm: s.netWpm });
+          }
+        }, 250);
+      }
+
+      // ---------- Track Missed Words ----------
+      function recordMissedWordAt(charIdx) {
+        const text = state.targetText;
+        let start = charIdx;
+        while (start > 0 && !/\s/.test(text[start - 1])) start--;
+        let end = charIdx;
+        while (end < text.length && !/\s/.test(text[end])) end++;
+        const word = text.slice(start, end).trim();
+        if (word.length > 0) state.missedWordIndices.add(word);
+      }
+
+      // ---------- Typing Input Handling ----------
+      function syncDisplayRange(fromIdx, toIdx) {
+        const len = charSpans.length;
+        const start = Math.max(0, fromIdx);
+        const end = Math.min(len - 1, toIdx);
+        for (let i = start; i <= end; i++) {
+          const span = charSpans[i];
+          span.classList.remove('correct', 'incorrect', 'current');
+          if (i < state.typed.length) {
+            span.classList.add(state.typed[i] === state.targetText[i] ? 'correct' : 'incorrect');
+          }
+        }
+        if (state.typed.length < len) {
+          charSpans[state.typed.length].classList.add('current');
+        }
+      }
+
+      function handleTypedValueChange(newVal) {
+        if (state.view !== 'practice' || state.finishedAt) return;
+        const oldVal = state.typed;
+
+        // Prevent typing past target length
+        if (newVal.length > state.targetText.length) {
+          newVal = newVal.slice(0, state.targetText.length);
+          hiddenInput.value = newVal;
+        }
+
+        // Strict mode: block advancing if newly added char doesn't match
+        if (state.strict && newVal.length > oldVal.length) {
+          const pos = oldVal.length;
+          const nextChar = newVal[pos];
+          if (nextChar !== state.targetText[pos]) {
+            state.totalKeystrokes++;
+            state.errorCount++;
+            const expected = state.targetText[pos];
+            state.missedChars[expected] = (state.missedChars[expected] || 0) + 1;
+            recordMissedWordAt(pos);
+            playTick(true);
+            // Flash incorrect visually without advancing
+            charSpans[pos]?.classList.add('incorrect');
+            hiddenInput.value = oldVal;
+            updateStats();
+            return;
+          }
+        }
+
+        // Handle newly added characters
+        if (newVal.length > oldVal.length) {
+          startTimerIfNeeded();
+          for (let i = oldVal.length; i < newVal.length; i++) {
+            state.totalKeystrokes++;
+            const expected = state.targetText[i];
+            if (newVal[i] !== expected) {
+              state.errorCount++;
+              state.missedChars[expected] = (state.missedChars[expected] || 0) + 1;
+              recordMissedWordAt(i);
+              playTick(true);
+            } else {
+              playTick(false);
+            }
+          }
+        }
+
+        state.typed = newVal;
+        const minIdx = Math.min(oldVal.length, newVal.length);
+        const maxIdx = Math.max(oldVal.length, newVal.length);
+        syncDisplayRange(minIdx, maxIdx);
+        updateStats();
+        updateCaretPosition();
+
+        // Check completion
+        if (state.typed.length === state.targetText.length && state.targetText.length > 0) {
+          finishSession();
+        }
+      }
+
+      // ---------- Finish & Results ----------
+      function finishSession() {
+        state.finishedAt = Date.now();
+        clearInterval(state.timerId);
+        state.timerId = null;
+
+        const s = calcStats();
+        const finalSec = Math.max(1, Math.round(s.elapsedMs / 1000));
+        if (state.wpmTimeline.length === 0 || state.wpmTimeline[state.wpmTimeline.length - 1].sec !== finalSec) {
+          state.wpmTimeline.push({ sec: finalSec, wpm: s.netWpm });
+        }
+
+        // Save to history
+        const entry = {
+          id: Date.now(),
+          date: new Date().toISOString(),
+          title: state.title,
+          text: state.targetText,
+          wpm: s.netWpm,
+          rawWpm: s.rawWpm,
+          accuracy: s.accuracy,
+          elapsedMs: s.elapsedMs,
+          errors: state.errorCount,
+        };
+        state.history.unshift(entry);
+        if (state.history.length > 40) state.history = state.history.slice(0, 40);
+        safeSetStorage(STORAGE_KEYS.history, state.history);
+
+        // Populate results UI
+        $('res-label').textContent = state.title;
+        $('res-wpm').textContent = s.netWpm;
+        $('res-raw').textContent = s.rawWpm;
+        $('res-acc').textContent = `${s.accuracy}%`;
+        $('res-time').textContent = formatTime(s.elapsedMs);
+        $('res-chars-summary').textContent = `${state.targetText.length} chars • ${state.errorCount} error${state.errorCount === 1 ? '' : 's'}`;
+
+        renderWpmChart(state.wpmTimeline);
+        renderMissedKeys();
+        switchView('results');
+      }
+
+      function renderWpmChart(points) {
+        const svg = $('wpm-chart');
+        const W = 600;
+        const H = 120;
+        const padX = 12;
+        const padY = 14;
+
+        if (!points || points.length === 0) {
+          svg.innerHTML = '';
+          return;
+        }
+
+        const safePoints = points.length === 1 ? [{ sec: 0, wpm: points[0].wpm }, points[0]] : points;
+        const maxWpm = Math.max(20, ...safePoints.map((p) => p.wpm)) * 1.12;
+        const maxSec = Math.max(1, safePoints[safePoints.length - 1].sec);
+
+        const coords = safePoints.map((p) => {
+          const x = padX + (p.sec / maxSec) * (W - padX * 2);
+          const y = H - padY - (p.wpm / maxWpm) * (H - padY * 2);
+          return { x, y, wpm: p.wpm, sec: p.sec };
+        });
+
+        const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
+        const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(H - padY).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(H - padY).toFixed(1)} Z`;
+
+        const midY = H / 2;
+        svg.innerHTML = `
+          <defs>
+            <linearGradient id="wpmGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.32" />
+              <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          <line x1="${padX}" y1="${midY}" x2="${W - padX}" y2="${midY}" stroke="currentColor" stroke-opacity="0.1" stroke-dasharray="4 4" />
+          <path d="${areaPath}" fill="url(#wpmGrad)" />
+          <path d="${linePath}" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+          ${coords.map((c) => `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3" fill="#f59e0b" />`).join('')}
+        `;
+      }
+
+      function renderMissedKeys() {
+        const section = $('missed-section');
+        const container = $('missed-keys');
+        const missedBtn = $('btn-practice-missed');
+
+        const sorted = Object.entries(state.missedChars)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8);
+
+        if (sorted.length === 0) {
+          section.classList.add('hidden');
+        } else {
+          section.classList.remove('hidden');
+          container.innerHTML = sorted
+            .map(([ch, count]) => {
+              const display = ch === ' ' ? 'Space' : ch === '\n' ? 'Enter' : ch;
+              return `<span class="px-2.5 py-1 rounded-lg border border-theme text-xs font-mono font-semibold"><span class="text-red-400">${escapeHtml(display)}</span> <span class="muted-text">×${count}</span></span>`;
+            })
+            .join('');
+        }
+
+        missedBtn.classList.toggle('hidden', state.missedWordIndices.size === 0);
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // ---------- History ----------
+      function renderHistory() {
+        const list = $('history-list');
+        const hist = state.history;
+
+        $('hist-count').textContent = hist.length;
+        if (hist.length === 0) {
+          $('hist-avg-wpm').textContent = '0';
+          $('hist-best-wpm').textContent = '0';
+          list.innerHTML = `
+            <div class="rounded-xl p-8 text-center muted-text text-sm" style="background-color: var(--surface-muted);">
+              No completed runs yet. Finish a practice text to see your stats here.
+            </div>
+          `;
+          return;
+        }
+
+        const avg = Math.round(hist.reduce((a, h) => a + h.wpm, 0) / hist.length);
+        const best = Math.max(...hist.map((h) => h.wpm));
+        $('hist-avg-wpm').textContent = avg;
+        $('hist-best-wpm').textContent = best;
+
+        list.innerHTML = hist
+          .map((item) => {
+            const d = new Date(item.date);
+            const dateStr = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' +
+              d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+            const preview = item.text.replace(/\s+/g, ' ').slice(0, 72) + (item.text.length > 72 ? '…' : '');
+            return `
+              <div class="rounded-xl p-3.5 border border-theme flex flex-wrap items-center justify-between gap-3" style="background-color: var(--surface-muted);">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold text-sm truncate">${escapeHtml(item.title)}</span>
+                    <span class="text-xs muted-text shrink-0">${escapeHtml(dateStr)}</span>
+                  </div>
+                  <p class="text-xs muted-text font-mono truncate mt-0.5">${escapeHtml(preview)}</p>
+                </div>
+                <div class="flex items-center gap-4 shrink-0">
+                  <div class="text-right">
+                    <div class="font-mono font-bold text-sm accent-text">${item.wpm} WPM</div>
+                    <div class="font-mono text-[11px] muted-text">${item.accuracy}% • ${formatTime(item.elapsedMs)}</div>
+                  </div>
+                  <button data-hist-id="${item.id}" class="hist-retry-btn px-3 py-1.5 rounded-lg border border-theme text-xs font-medium hover:opacity-80">
+                    Retry
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      // ---------- Focus Management ----------
+      function focusTypingInput() {
+        if (state.view === 'practice') {
+          hiddenInput.focus({ preventScroll: true });
+          focusOverlay.classList.add('hidden');
+        }
+      }
+
+      hiddenInput.addEventListener('blur', () => {
+        if (state.view === 'practice' && !state.finishedAt) {
+          focusOverlay.classList.remove('hidden');
+        }
+      });
+
+      hiddenInput.addEventListener('focus', () => {
+        focusOverlay.classList.add('hidden');
+      });
+
+      typingCard.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        focusTypingInput();
+      });
+
+      focusOverlay.addEventListener('click', focusTypingInput);
+
+      // Sync typed input
+      hiddenInput.addEventListener('input', () => {
+        handleTypedValueChange(hiddenInput.value);
+      });
+
+      // Global shortcuts when in practice view
+      document.addEventListener('keydown', (e) => {
+        if (state.view !== 'practice') return;
+
+        // Escape restarts immediately
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          resetSession();
+          focusTypingInput();
+          showToast('Restarted');
+          return;
+        }
+
+        // Prevent Space / Arrow keys from scrolling the host page or iframe
+        if (
+          document.activeElement !== hiddenInput &&
+          (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'PageUp' || e.key === 'PageDown')
+        ) {
+          e.preventDefault();
+        }
+
+        // Ignore shortcuts with Ctrl/Cmd/Alt except Ctrl+Backspace
+        if (e.metaKey || e.altKey) return;
+        if (e.ctrlKey && e.key !== 'Backspace') return;
+
+        // Refocus hidden input if user just starts typing
+        if (document.activeElement !== hiddenInput) {
+          if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') {
+            focusTypingInput();
+          }
+        }
+      });
+
+      // Keep caret aligned on resize
+      window.addEventListener('resize', () => {
+        if (state.view === 'practice') updateCaretPosition();
+      });
+
+      // ---------- Button & Control Listeners ----------
+      document.querySelectorAll('.nav-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchView(btn.dataset.view));
+      });
+
+      $('btn-open-paste').addEventListener('click', () => switchView('paste'));
+      $('btn-results-paste').addEventListener('click', () => switchView('paste'));
+
+      $('btn-restart').addEventListener('click', () => {
+        resetSession();
+        focusTypingInput();
+      });
+
+      $('btn-retry').addEventListener('click', () => {
+        resetSession();
+        switchView('practice');
+      });
+
+      $('btn-practice-missed').addEventListener('click', () => {
+        const words = Array.from(state.missedWordIndices);
+        if (words.length === 0) return;
+        const drillText = words.join(' ');
+        loadPracticeText('Missed Words Drill', drillText);
+      });
+
+      $('btn-theme').addEventListener('click', () => {
+        state.theme = state.theme === 'dark' ? 'light' : 'dark';
+        applyTheme();
+        savePrefs();
+      });
+
+      $('btn-sound').addEventListener('click', () => {
+        state.sound = !state.sound;
+        applySoundUI();
+        savePrefs();
+        if (state.sound) playTick(false);
+        showToast(state.sound ? 'Key sounds on' : 'Key sounds off');
+      });
+
+      $('btn-strict').addEventListener('click', () => {
+        state.strict = !state.strict;
+        applyStrictUI();
+        savePrefs();
+        focusTypingInput();
+        showToast(state.strict ? 'Strict mode on (stop on errors)' : 'Strict mode off');
+      });
+
+      document.querySelectorAll('.size-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.fontSize = btn.dataset.size;
+          applyFontSizeUI();
+          savePrefs();
+          focusTypingInput();
+        });
+      });
+
+      // Paste view interactions
+      pasteArea.addEventListener('input', updatePasteMeta);
+
+      $('btn-clipboard').addEventListener('click', async () => {
+        try {
+          if (navigator.clipboard && navigator.clipboard.readText) {
+            const clip = await navigator.clipboard.readText();
+            if (clip) {
+              pasteArea.value = clip;
+              updatePasteMeta();
+              showToast('Pasted from clipboard');
+              return;
+            }
+          }
+          pasteArea.focus();
+          showToast('Press Ctrl+V (or Cmd+V) to paste');
+        } catch {
+          pasteArea.focus();
+          showToast('Press Ctrl+V (or Cmd+V) to paste');
+        }
+      });
+
+      $('btn-clear-paste').addEventListener('click', () => {
+        pasteArea.value = '';
+        pasteTitle.value = '';
+        updatePasteMeta();
+        pasteArea.focus();
+      });
+
+      document.querySelectorAll('.sample-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sample = SAMPLES[btn.dataset.sample];
+          if (!sample) return;
+          pasteTitle.value = sample.title;
+          pasteArea.value = sample.text;
+          optCode.checked = !!sample.isCode;
+          updatePasteMeta();
+        });
+      });
+
+      $('btn-start-paste').addEventListener('click', () => {
+        const cleaned = cleanPastedText(pasteArea.value, {
+          normalize: optNormalize.checked,
+          collapse: optCollapse.checked,
+          preserveIndent: optCode.checked,
+        });
+        if (!cleaned) {
+          showToast('Paste some text first');
+          pasteArea.focus();
+          return;
+        }
+        loadPracticeText(pasteTitle.value.trim() || 'Pasted Text', cleaned);
+      });
+
+      // History retry & clear
+      $('history-list').addEventListener('click', (e) => {
+        const btn = e.target.closest('.hist-retry-btn');
+        if (!btn) return;
+        const id = Number(btn.dataset.histId);
+        const item = state.history.find((h) => h.id === id);
+        if (item) loadPracticeText(item.title, item.text);
+      });
+
+      $('btn-clear-history').addEventListener('click', () => {
+        if (state.history.length === 0) return;
+        if (!state.clearConfirmPending) {
+          state.clearConfirmPending = true;
+          $('btn-clear-history').textContent = 'Click again to confirm';
+          setTimeout(() => {
+            state.clearConfirmPending = false;
+            $('btn-clear-history').textContent = 'Clear History';
+          }, 3000);
+          return;
+        }
+        state.history = [];
+        state.clearConfirmPending = false;
+        $('btn-clear-history').textContent = 'Clear History';
+        safeSetStorage(STORAGE_KEYS.history, []);
+        renderHistory();
+        showToast('History cleared');
+      });
+
+      // ---------- Init ----------
+      loadPrefs();
+      applyTheme();
+      applySoundUI();
+      applyStrictUI();
+      applyFontSizeUI();
+      loadPracticeText(SAMPLES.paragraph.title, SAMPLES.paragraph.text, { autoFocus: false });
+    })();
+  </script>
+</body>
+</html>
